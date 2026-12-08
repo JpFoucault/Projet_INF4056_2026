@@ -1,0 +1,4 @@
+niveau,conforme,score_global,restauration,segmentation,IoU_binaire,IoU_instances,localisation,suivi,changements_ID,gain_PSNR_dB
+easy,True,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0,-1.3416648025572955
+medium,True,0.08251804608947039,0.8251804608947039,0.0,0.0,0.0,0.0,0.0,0,4.9510827653682234
+hard,True,0.0792867322883476,0.7928673228834758,0.0,0.0,0.0,0.0,0.0,0,4.757203937300855

@@ -1,0 +1,13 @@
+{
+  "niveau": "medium",
+  "conforme": true,
+  "score_global": 0.08251804608947039,
+  "restauration": 0.8251804608947039,
+  "segmentation": 0.0,
+  "IoU_binaire": 0.0,
+  "IoU_instances": 0.0,
+  "localisation": 0.0,
+  "suivi": 0.0,
+  "changements_ID": 0,
+  "gain_PSNR_dB": 4.9510827653682234
+}
