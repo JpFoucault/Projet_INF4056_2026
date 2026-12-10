@@ -32,6 +32,8 @@ def process_video(input_video_path, output_video_path,
         macro_block_size=1)
     try:
         timers = [[],[],[],[],[],[]]
+        sum_labels_ref = 0
+        hist_pos = []
         centres = None
         for t,raw in enumerate(reader):
             frame=np.asarray(raw,dtype=np.uint8)[...,:3]
@@ -82,6 +84,12 @@ def process_video(input_video_path, output_video_path,
             centres = kmeans.cluster_centers_
             instances = labels.reshape((h,w))
 
+            new_sum_label = np.bincount(labels)
+
+            if t == 0 :
+                sum_labels_ref = new_sum_label
+                print("TG :", sum_labels_ref)
+
             timers[3].append(time.perf_counter())
 
             # SCORE : affinage final de la vidéo en fixant les valeurs
@@ -95,24 +103,89 @@ def process_video(input_video_path, output_video_path,
             label_img = labels_score.reshape(h, w)
             restored_score = centres_scores_u8[label_img]
 
+
+            pos_kmeans = []
+
+            for label in range(5):
+                mask = labels.reshape(h,w)[:,:] == label
+                dist = ndi.distance_transform_edt(mask) 
+                points_real = feature.peak_local_max(dist, labels=mask,num_peaks=1)
+                pos_kmeans.append(points_real)
+            assoc = [0, -1, -1, -1, -1]    # assoc[cluster] = id (0 = fond)
+            pris = []
+            if t > 3 :
+                for label_real in range(1, 5):
+                    if len(pos_kmeans[label_real]) == 0:
+                        continue
+                    min_dist = 0
+                    id_min_dist = -1
+                    for label_hist in range(1, 5):
+                        if label_hist in pris or len(hist_pos[-1][label_hist]) == 0:
+                            continue
+                        diff = hist_pos[-1][label_hist] - pos_kmeans[label_real]
+                        dist_centers = pow(float(diff[0][1]),2) + pow(float(diff[0][0]),2)
+                        if dist_centers < min_dist or id_min_dist == -1 :
+                            min_dist = dist_centers
+                            id_min_dist = label_hist
+                    if id_min_dist != -1:
+                        assoc[label_real] = id_min_dist
+                        pris.append(id_min_dist)
+
+                # clusters sans correspondance : on leur donne les ids restants
+                libres = [i for i in range(1, 5) if i not in pris]
+                for label_real in range(1, 5):
+                    if assoc[label_real] == -1:
+                        assoc[label_real] = libres.pop(0)
+
+                old = labels.copy()
+                old_centres = centres.copy()
+                old_pos = list(pos_kmeans)
+                for label_real in range(1, 5):
+                    labels[old == label_real] = assoc[label_real]
+                    centres[assoc[label_real]] = old_centres[label_real]
+                    pos_kmeans[assoc[label_real]] = old_pos[label_real]
+
+
             timers[4].append(time.perf_counter())
 
 
             # TODO 3 : estimer pour chaque ID le centre (x,y) ; -1 en cas d'échec.
             centers={ident:(-1.0,-1.0) for ident in range(1,5)}
-
+            percentage = 0.3
+            pos_labels = []
             #parcourir les objets et récupérer leur centre grace aux labels
+
+                
+
+            
             for label in range(5):
                 if label == 0 :
+                    pos_labels.append([-1,-1])
                     continue
+
                 mask = labels.reshape(h,w)[:,:] == label
                 dist = ndi.distance_transform_edt(mask) 
-                points = feature.peak_local_max(dist, labels=mask,num_peaks=1)
+                points_real = feature.peak_local_max(dist, labels=mask,num_peaks=1)
+                print("label",label, points_real)
+                if t > 3 and (new_sum_label[label] <  sum_labels_ref[label] * (1-percentage) or len(points_real) == 0 or False) :# or new_sum_label[label] >  sum_labels_ref[label] * (1+percentage):
+                    points = hist_pos[-1][label] + hist_pos[-1][label] - hist_pos[-2][label]
+
+                    print(f"FRAME : {t}, LABEL : {label}, ERROR : NBR : {new_sum_label[label]} REF : {sum_labels_ref[label]}, NEWPOS : {points}, REALPOS : {points_real}, HIST-1 : {hist_pos[-1][label]}, HIST-2 :{hist_pos[-2][label]}")
+                    if len(points) == 0 :
+                        print("ERROR POINNT NULL")
+                    
+                else :
+                    points = points_real
+                pos_labels.append(points)
                 #print("points :", points)
                 if points is not None and points.shape[0] == 1:
                     centers[label] = (float(points[0][1]),float(points[0][0]))
                 else :
                     print("ERROR POINT :", points)
+
+            hist_pos.append(pos_labels)
+            if len(hist_pos) > 2 :
+                hist_pos.pop(0)
 
             timers[5].append(time.perf_counter())
 
