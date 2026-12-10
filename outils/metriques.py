@@ -66,7 +66,7 @@ def read_masks(path: Path, expected_shape: tuple, permitted_ids: set[int] | None
                 return None, False, "Clé NPZ 'instances' absente"
             masks = data["instances"]
         if masks.shape != expected_shape or not np.issubdtype(masks.dtype, np.integer):
-            return None, False, f"Masques: forme {masks.shape}, type {masks.dtype}"
+            return None, False, f"Masques: forme {masks.shape}, type {masks.dtype}, expected : {expected_shape}"
         if masks.min() < 0 or masks.max() > 65535:
             return None, False, "Valeurs d'étiquettes invalides"
         labels = set(int(v) for v in np.unique(masks)) - {0}

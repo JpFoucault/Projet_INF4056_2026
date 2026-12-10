@@ -15,8 +15,8 @@ import numpy as np
 from skimage import feature, segmentation, filters, morphology, color
 from scipy import ndimage as ndi
 from sklearn.cluster import KMeans
-
-
+import time
+from sklearn.base import clone
 
 def process_video(input_video_path, output_video_path,
                   output_csv_path, output_masks_path) -> bool:
@@ -31,62 +31,105 @@ def process_video(input_video_path, output_video_path,
         fps=fps,codec='libx264',pixelformat='yuv420p',quality=8,
         macro_block_size=1)
     try:
+        timers = [[],[],[],[],[],[]]
         centres = None
         for t,raw in enumerate(reader):
             frame=np.asarray(raw,dtype=np.uint8)[...,:3]
             h,w=frame.shape[:2]
+
             # TODO 1 : améliorer / restaurer les intensités utiles.
-            newframe = frame
-            
+
+            timers[0].append(time.perf_counter())
+
+            # Median couleur par couleur
             for i in range(frame.shape[2]) :
-                newframe[:,:,i] = filters.median(newframe[:,:,i], footprint=np.ones((3,3),bool))
-                newframe[:,:,i] = filters.gaussian(newframe[:,:,i], sigma=1.0, preserve_range=True)
-                disk2 = morphology.disk(2)
-                close2 = morphology.closing(newframe[:,:,i],disk2)
-                closeopen2 = morphology.opening(close2,disk2)
-                newframe[:,:,i] = closeopen2
-            restored=newframe
+                frame[:,:,i] = filters.median(frame[:,:,i], footprint=np.ones((3,3),bool))
+
+            timers[1].append(time.perf_counter())
+
+            #MASK pour enlever le blanc
+            mask = np.sum(frame, axis = 2) 
+            frame[mask > 700] = 0
+
+            restored_score=frame.copy()
+            restored_use=frame.copy()
+
+            #openclose pour la version USE
+            mask = restored_use.max(axis=2) > 50
+            r = 5
+            mask = morphology.closing(mask, morphology.disk(r))   # bouche les trous
+            mask = morphology.opening(mask, morphology.disk(r))   # enlève les points isolés
+            restored_use[~mask] = 0
+
+
+            timers[2].append(time.perf_counter())
+
             # TODO 2 : segmenter les objets visibles ; IDs à maintenir dans le temps.
             instances=np.zeros((h,w),dtype=np.uint8)
-
-            X = restored.reshape(-1, 3)
+            # conversion
+            X = restored_use.reshape(-1, 3)
+            X_score = restored_score.reshape(-1, 3)
             lab = color.rgb2lab(X).reshape(-1, 3)
+            lab_score = color.rgb2lab(X_score).reshape(-1, 3)
+
+            # kmeans pour USE, labelsde séparation finaux
             if centres is None:
                 kmeans = KMeans(n_clusters=5, random_state=0, n_init=10)
             else:
                 kmeans = KMeans(n_clusters=5, init=centres, n_init=1)
+            kmeans_score = clone(kmeans)
             labels = kmeans.fit_predict(lab)              # (H*W,)
             centres = kmeans.cluster_centers_
+            instances = labels.reshape((h,w))
 
-            centres_rgb = np.clip(color.lab2rgb(centres.reshape(1, -1, 3)), 0, 1)[0]   # float 0-1
-            centres_u8 = (centres_rgb * 255).round().astype(np.uint8)                  # uint8 0-255
-            print(np.bincount(labels))     # nombre de pixels par groupe, tu dois voir 4 valeurs
-            print(centres_u8)              
-            restored = centres_u8[labels].reshape(h, w, 3) 
+            timers[3].append(time.perf_counter())
+
+            # SCORE : affinage final de la vidéo en fixant les valeurs
+            labels_score = kmeans_score.fit_predict(lab_score)              # (H*W,)
+            centres_score = kmeans_score.cluster_centers_
+            # reconversion
+            centres_scores_rgb = np.clip(color.lab2rgb(centres_score.reshape(1, -1, 3)), 0, 1)[0]   # float 0-1
+            # save les instances
+            ### définir au centre la couleur du cluster (mauvais pour le score donc désactivé)
+            centres_scores_u8 = (centres_scores_rgb * 255).round().astype(np.uint8)                  # uint8 0-255
+            label_img = labels_score.reshape(h, w)
+            restored_score = centres_scores_u8[label_img]
+
+            timers[4].append(time.perf_counter())
+
+
             # TODO 3 : estimer pour chaque ID le centre (x,y) ; -1 en cas d'échec.
-            print("h, w :", h, w)
-
             centers={ident:(-1.0,-1.0) for ident in range(1,5)}
+
+            #parcourir les objets et récupérer leur centre grace aux labels
             for label in range(5):
                 if label == 0 :
                     continue
                 mask = labels.reshape(h,w)[:,:] == label
                 dist = ndi.distance_transform_edt(mask) 
                 points = feature.peak_local_max(dist, labels=mask,num_peaks=1)
-                print("points :", points)
-                if points.shape[0] != 1 :
-                    print("ERROR : SKIP")
-                else :
+                #print("points :", points)
+                if points is not None and points.shape[0] == 1:
                     centers[label] = (float(points[0][1]),float(points[0][0]))
-            print("centers :", centers)
+                else :
+                    print("ERROR POINT :", points)
 
-            writer.append_data(restored)
+            timers[5].append(time.perf_counter())
+
+            #save de base
+            writer.append_data(restored_score)
             masks.append(instances)
             for ident in range(1,5):
                 x,y=centers[ident]
                 rows.append((t,ident,float(x),float(y)))
-                    
-            
+                
+        print(
+            f"median  : {sum(timers[1]) - sum(timers[0]):8.3f} s\n"
+            f"mask    : {sum(timers[2]) - sum(timers[1]):8.3f} s\n"
+            f"kmeans  : {sum(timers[3]) - sum(timers[2]):8.3f} s\n"
+            f"centres : {sum(timers[4]) - sum(timers[3]):8.3f} s\n"
+            f"dist    : {sum(timers[5]) - sum(timers[4]):8.3f} s"
+        )            
     finally:
         reader.close()
         writer.close()

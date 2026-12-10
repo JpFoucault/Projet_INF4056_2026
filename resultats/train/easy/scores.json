@@ -1,13 +1,13 @@
 {
   "niveau": "easy",
   "conforme": true,
-  "score_global": 0.0,
-  "restauration": 0.0,
-  "segmentation": 0.0,
-  "IoU_binaire": 0.0,
-  "IoU_instances": 0.0,
-  "localisation": 0.0,
-  "suivi": 0.0,
+  "score_global": 0.9201295605635393,
+  "restauration": 0.375257175503866,
+  "segmentation": 0.9522609721350153,
+  "IoU_binaire": 0.9675234428664995,
+  "IoU_instances": 0.936998501403531,
+  "localisation": 0.9923138784316206,
+  "suivi": 1.0,
   "changements_ID": 0,
-  "gain_PSNR_dB": -0.32468415599728173
+  "gain_PSNR_dB": 2.251543053023196
 }
